@@ -1,6 +1,6 @@
 # Reproducibility and artifact use
 
-Run commands from the repository root (`D:\workspace_dp`) in PowerShell. The dashboard reads saved model and result files; launching it never trains or regenerates data.
+Run commands from the repository root in PowerShell. The primary browser workstation and the legacy desktop viewer read saved model and result files; launching either never trains or regenerates data. Browser installation, local API startup, controls, and manual visual checks are in the [application guide](application.md). The commands immediately below launch the **legacy PySide6 viewer**.
 
 ## Install and launch
 
@@ -13,7 +13,7 @@ py -3.11 -m venv .venv
 
 Python 3.11 or another supported version can be used. `PyOpenGL` is required by the `pyqtgraph.opengl` viewport. On systems where the current `.venv` already contains the dependencies and editable install, use only the final launch command.
 
-## Dashboard workflow
+## Legacy desktop dashboard workflow
 
 1. Select **Synthetic demonstration** to compare PCC, deterministic synthetic reference, and the saved canonical Phase 3 NN. The physical dataset is not used in this mode.
 2. Select **Physical measurements** and an experiment. The GUI loads that experiment's v2 registration, scalers, model weights, metrics and test predictions together. Choose PCC, KNN or FFNN (or a regression baseline).
