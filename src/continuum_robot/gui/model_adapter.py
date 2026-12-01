@@ -8,13 +8,14 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from threading import RLock
 
 import joblib
 import numpy as np
 import pandas as pd
 import torch
 
-from continuum_robot.common.paths import ROOT, PHASE3_MODEL
+from continuum_robot.common.paths import FINAL_DATA, ROOT, PHASE3_MODEL
 from continuum_robot.kinematics import pcc_model, synthetic_reference
 from continuum_robot.phase3.train_nn import FeedForwardNN
 
@@ -22,6 +23,26 @@ V2_RESULTS = ROOT / "results" / "final" / "phase6_review_v2"
 V2_MODELS = ROOT / "artifacts" / "phase6_review_v2"
 EXPERIMENTS = ("random", "sparse_2", "sparse_5", "sparse_10", "region_1", "region_2", "region_3")
 PHYSICAL_MODELS = ("PCC", "KNN", "FFNN", "Ridge3", "Ridge2", "Linear")
+_synthetic_lock = RLock()
+_synthetic_parameters: dict | None = None
+
+
+def _configure_canonical_synthetic_reference() -> None:
+    """Set the saved dataset's parameters once, never per evaluation request."""
+    global _synthetic_parameters
+    provenance = json.loads((FINAL_DATA / "dataset_3_provenance.json").read_text(encoding="utf-8"))
+    parameters = provenance["real_model_parameters"]
+    with _synthetic_lock:
+        if _synthetic_parameters is not None:
+            if _synthetic_parameters != parameters:
+                raise ValueError("Synthetic reference parameters changed after initialization")
+            return
+        synthetic_reference.alpha_per_m = float(parameters["alpha_per_m"])
+        synthetic_reference.beta_rad_per_m = float(parameters["beta_rad_per_m"])
+        synthetic_reference.offset = np.asarray(parameters["offset"], dtype=float)
+        synthetic_reference.sigma_noise = float(parameters["sigma_noise"])
+        synthetic_reference.theta_max = np.radians(float(parameters["theta_max_deg"]))
+        _synthetic_parameters = parameters
 
 
 def _sha(path: Path) -> str:
@@ -35,7 +56,9 @@ def _curve(parts) -> np.ndarray:
 class SyntheticAdapter:
     """Deterministic synthetic reference and the saved canonical Phase 3 NN."""
 
-    def __init__(self):
+    def __init__(self, *, canonical_reference: bool = False):
+        if canonical_reference:
+            _configure_canonical_synthetic_reference()
         self.model = None
         self.x_scaler = None
         self.y_scaler = None
@@ -126,12 +149,17 @@ class PhysicalAdapter:
         self.x_scaler = joblib.load(self.model_dir / "input_scaler.joblib")
         self.y_scaler = joblib.load(self.model_dir / "residual_scaler.joblib")
         self._loaded = {}
+        self._model_lock = RLock()
         self._by_command = {
             tuple(int(v) for v in row[1:4]): index
             for index, row in enumerate(self.predictions[["row_id", "l1", "l2", "l3"]].itertuples(index=False, name=None))
         }
 
     def _load_model(self, name: str):
+        with self._model_lock:
+            return self._load_model_unlocked(name)
+
+    def _load_model_unlocked(self, name: str):
         if name in self._loaded:
             return self._loaded[name]
         if name == "PCC":
@@ -171,9 +199,7 @@ class PhysicalAdapter:
             corrected = pcc_tip + self.y_scaler.inverse_transform(delta_scaled)[0]
         # Exact observations belong to the selected experiment's TEST split.
         # Slider positions between sampled commands have no observed endpoint here.
-        commands = dl * 10
-        key = tuple(int(round(v)) for v in commands)
-        index = self._by_command.get(key) if np.allclose(commands, key, atol=1e-8, rtol=0) else None
+        index = self.test_index_for_command(dl)
         observed = None if index is None else self.predictions.iloc[index][["x_real", "y_real", "z_real"]].to_numpy(float)
         return {"pcc_curve": registered_curve, "reference_curve": None,
                 "pcc": pcc_tip, "reference": observed, "corrected": corrected,
@@ -193,3 +219,8 @@ class PhysicalAdapter:
     def test_command(self, index: int) -> np.ndarray:
         row = self.predictions.iloc[index]
         return row[["l1", "l2", "l3"]].to_numpy(float) / 10
+
+    def test_index_for_command(self, shortening_mm: np.ndarray) -> int | None:
+        commands = np.asarray(shortening_mm, float) * 10
+        key = tuple(int(round(v)) for v in commands)
+        return self._by_command.get(key) if np.allclose(commands, key, atol=1e-8, rtol=0) else None
