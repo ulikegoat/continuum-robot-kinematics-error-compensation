@@ -2,6 +2,7 @@
 
 Usage: python scripts/regenerate_publication_figures.py --phase all
        python scripts/regenerate_publication_figures.py --phase 6
+       python scripts/regenerate_publication_figures.py --only 5/noise 5/architecture
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from publication_style import COLORS, INK, MUTED, REFERENCE, clean_axes, use_sty
 
 RESULTS = ROOT / "results" / "final"
 OUTPUT = ROOT / "figures" / "publication"
+ONLY: set[str] | None = None
 DATA = ROOT / "data" / "final"
 EXPERIMENTS = ("random", "sparse_2", "sparse_5", "sparse_10", "region_1", "region_2", "region_3")
 METHODS = ("PCC", "Linear", "Ridge2", "Ridge3", "KNN", "FFNN")
@@ -35,6 +37,9 @@ def read(path: Path) -> pd.DataFrame:
 
 
 def save(fig, phase: int, name: str, vector: bool = True) -> None:
+    if ONLY is not None and f"{phase}/{name}" not in ONLY:
+        plt.close(fig)
+        return
     folder = OUTPUT / f"phase{phase}"
     folder.mkdir(parents=True, exist_ok=True)
     fig.savefig(folder / f"{name}.png", dpi=300, bbox_inches="tight", pad_inches=0.08)
@@ -76,7 +81,7 @@ def phase1() -> None:
     ax2.scatter(points[:, 0], points[:, 1], s=3, c=points[:, 2], cmap="viridis", rasterized=True)
     ax2.set(xlabel="X [mm]", ylabel="Y [mm]", aspect="equal")
     clean_axes(ax2, "both")
-    ax2.text(.02, .98, "Analytical reachable tips\n1 mm command grid; max. 2 active", transform=ax2.transAxes, ha="left", va="top", fontsize=7, color=MUTED)
+    ax2.set_title("Analytical reachable tips · 1 mm grid · max. 2 active", loc="left", fontsize=7, color=MUTED, pad=9)
     save(fig, 1, "analytical_geometry_and_workspace", vector=False)
 
 
@@ -91,11 +96,13 @@ def phase2() -> None:
     ax.scatter(subset.X_real, subset.Y_real, s=28, facecolors="white", edgecolors=COLORS["FFNN"], label="Synthetic reference")
     ax.set(xlabel="X [mm]", ylabel="Y [mm]", aspect="equal")
     clean_axes(ax, "both")
-    ax.legend(frameon=False, loc="best")
+    ax.legend(frameon=False, loc="lower left", bbox_to_anchor=(0, 1.02),
+              borderaxespad=0, fontsize=7)
     axes[1].hist(frame.dXYZ, bins=45, color=COLORS["PCC"], edgecolor="white", linewidth=.3)
     axes[1].set(xlabel="Residual norm [mm]", ylabel="Samples")
     clean_axes(axes[1])
-    axes[1].text(.97, .96, f"N = {len(frame):,}\nSelected vectors: 8 largest residuals", transform=axes[1].transAxes, ha="right", va="top", fontsize=7, color=MUTED)
+    axes[1].set_title(f"N = {len(frame):,} · eight largest residual vectors shown at left",
+                      loc="right", fontsize=7, color=MUTED, pad=9)
     save(fig, 2, "synthetic_reference_and_residuals")
 
     from matplotlib.patches import FancyArrowPatch, Rectangle
@@ -222,11 +229,20 @@ def phase5() -> None:
             if rows.method.nunique() > 1: ax.legend(frameon=False)
         else:
             labels = [str(row[xfield]) + (" / " + str(row.method) if name == "generalization" else "") for _, row in rows.iterrows()]
-            ax.bar(range(len(rows)), rows.RMSE_norm, color=[COLORS.get(method, COLORS["FFNN"]) for method in rows.method], width=.63)
+            methods = rows["method"] if "method" in rows.columns else ["FFNN"] * len(rows)
+
+            ax.bar(
+                range(len(rows)),
+                rows["RMSE_norm"],
+                color=[COLORS.get(method, COLORS["FFNN"]) for method in methods],
+                width=.63
+            )
             ax.set_xticks(range(len(rows)), labels, rotation=20 if len(rows) > 4 else 0, ha="right" if len(rows) > 4 else "center")
         ax.set(xlabel=xlabel if name in ("dataset_size", "noise") else None, ylabel="Euclidean RMSE [mm]")
-        if name == "noise": ax.text(.97,.95,"Saved model evaluated only; no retraining",transform=ax.transAxes,ha="right",va="top",fontsize=7,color=MUTED)
-        if name == "architecture": ax.text(.97,.95,"Small numerical differences; no uncertainty bars",transform=ax.transAxes,ha="right",va="top",fontsize=7,color=MUTED)
+        if name == "noise":
+            ax.set_title("Saved model evaluated only; no retraining", loc="right", fontsize=7, color=MUTED, pad=9)
+        if name == "architecture":
+            ax.set_title("Small numerical differences; no uncertainty bars", loc="right", fontsize=7, color=MUTED, pad=9)
         clean_axes(ax)
         save(fig, 5, filename)
 
@@ -260,7 +276,8 @@ def phase6() -> None:
         data = all_rows[all_rows.method == method].set_index("experiment")
         axes[0].plot([.2,.5,1.0], [data.loc[f"sparse_{i}","RMSE_norm"] for i in (2,5,10)], marker="o", markersize=3, label=method, color=COLORS[method])
     axes[0].set(xlabel="Training grid spacing [mm]", ylabel="Test endpoint RMSE [mm]", xticks=[.2,.5,1.0])
-    clean_axes(axes[0]); axes[0].legend(frameon=False, loc="upper left", bbox_to_anchor=(0,1.01), ncol=2, fontsize=7)
+    clean_axes(axes[0]); axes[0].legend(frameon=False, loc="lower left", bbox_to_anchor=(0,1.02),
+                                       borderaxespad=0, ncol=3, fontsize=7)
     width=.14; centers=np.arange(3)
     for index, method in enumerate(METHODS[1:]):
         data=all_rows[all_rows.method==method].set_index("experiment")
@@ -296,9 +313,10 @@ def phase6() -> None:
             artist = ax.scatter(plane.l1 / 10, plane.l2 / 10, c=plane[f"e_{method}"], cmap="viridis",
                                 vmin=0, vmax=cap, s=12, edgecolors="none", rasterized=True)
             ax.set(xlabel="Tendon 1 shortening [mm]", ylabel="Tendon 2 shortening [mm]")
-            ax.text(.03,.97,method,transform=ax.transAxes,va="top",color=INK,fontsize=9)
+            ax.set_title(method, loc="left", color=INK, fontsize=9, pad=8)
             clean_axes(ax, "both")
-        fig.colorbar(artist, ax=axes, label="Endpoint error [mm]; common 0–P95(PCC) scale", shrink=.84, pad=.02)
+        fig.suptitle("Endpoint error · common 0–P95(PCC) scale", fontsize=8, color=MUTED)
+        fig.colorbar(artist, ax=axes, label="Error [mm]", shrink=.84, pad=.02)
         save(fig, 6, "plane12_error_map", vector=False)
 
     history_path = ROOT / "artifacts" / "phase6_review_v2" / "random" / "FFNN_history.csv"
@@ -313,13 +331,18 @@ def phase6() -> None:
 
 
 def main() -> None:
+    global ONLY
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--phase", choices=["all", "1", "2", "3", "4", "5", "6"], default="all")
+    parser.add_argument("--only", nargs="+", metavar="PHASE/FIGURE",
+                        help="Write only named figures, for example 5/noise 5/architecture")
     args = parser.parse_args()
+    ONLY = set(args.only) if args.only else None
     use_style()
     generators = {1: phase1, 2: phase2, 3: phase3, 4: phase4, 5: phase5, 6: phase6}
     for phase, generator in generators.items():
-        if args.phase in ("all", str(phase)):
+        if args.phase in ("all", str(phase)) and (ONLY is None or any(
+                name.startswith(f"{phase}/") for name in ONLY)):
             generator()
 
 
