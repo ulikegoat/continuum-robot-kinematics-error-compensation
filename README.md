@@ -7,9 +7,23 @@ This diploma project asks a practical question: how much can measured or simulat
 
 The distinction between the two reference sources is fundamental. `synthetic_reference.py` (historically `real_model.py`) is a **perturbed PCC model**, not an identified physical robot. Phase 6 uses measured physical **tip positions**. It contains no measured robot backbone, dynamic trajectory, or independent sensor-frame calibration. The physical scene therefore renders a train-registered analytical PCC curve and measured endpoints only.
 
-![Synthetic residual-compensation method](figures/methodology/pipeline_synthetic_compensation.png)
+## Application showcase
 
-*The analytical model predicts a tip; the learned model predicts the residual from that tip to the reference. This diagram documents the synthetic training and evaluation sequence.*
+<a href="figures/gui/residual_compensation_3d.png.png"><img src="figures/gui/residual_compensation_3d.png.png" alt="Continuum Lab residual compensation workspace with registered PCC backbone and measured endpoint" width="960"></a>
+
+*Residual compensation workspace. Interactive visualization of the registered PCC backbone, measured endpoint and Polynomial Ridge degree-2 residual correction.*
+
+<a href="figures/gui/model_analysis_random.png.png"><img src="figures/gui/model_analysis_random.png.png" alt="Continuum Lab model analysis of six endpoint predictors on the random physical test split" width="960"></a>
+
+*Experimental model analysis. Endpoint prediction errors across six methods on the random physical test split containing 4,538 observations.*
+
+## Methodology
+
+The forward correction adds a learned Cartesian residual to the analytical prediction: `p_corr(Δl) = p_PCC(Δl) + f_NN(Δl)`. Training uses pairs of tendon commands and synthetic-reference residuals. The independent held-out reference is used only to score baseline and corrected endpoints.
+
+<img src="figures/publication/phase2/residual_compensation_pipeline.png" alt="Two-panel scientific diagram of residual-model training and held-out endpoint evaluation" width="900">
+
+*Residual-model training (a) and held-out inference and evaluation (b).* [SVG](figures/publication/phase2/residual_compensation_pipeline.svg) · [PDF](figures/publication/phase2/residual_compensation_pipeline.pdf).
 
 ## The study in six phases
 
@@ -17,9 +31,17 @@ The distinction between the two reference sources is fundamental. `synthetic_ref
 
 The robot is one segment with three tendons, nominal backbone length **110 mm**, and the existing PCC tendon-routing parameter **5 mm**. Tendon shortening is limited to **0–10 mm** per cable, with one or at most two cables active. The forward model converts tendon lengths into bending-plane angle `φ`, curvature `κ`, and bend angle `θ`, then samples the constant-curvature centreline and Cartesian tip. The straight configuration has an explicit numerical guard. [`pcc_model.py`](src/continuum_robot/kinematics/pcc_model.py) is the common baseline for subsequent phases; its predicted workspace must not be interpreted as measured space.
 
+<img src="figures/publication/phase1/analytical_geometry_and_workspace.png" alt="Analytical PCC centreline examples and theoretical reachable tip workspace" width="800">
+
+*Analytical PCC configurations and theoretical reachable tips under the command constraints.*
+
 ### 2. Synthetic reference and dataset
 
 Before physical data were introduced, a perturbed PCC reference supplied controlled error sources: nonlinear curvature response, bending-plane asymmetry, saturation, systematic offset, and Gaussian endpoint noise. The canonical [20,000-row dataset](data/final/dataset_3.csv) stores tendon commands, PCC and synthetic-reference XYZ, and the residual `Δp = p_syn − p_PCC`. Its [provenance](data/final/dataset_3_provenance.json) fixes the random seed and perturbation parameters. The canonical NPZ is [`dataset_3.npz`](data/final/dataset_3.npz). The interactive synthetic display uses the saved provenance parameters with measurement noise disabled; it is a deterministic expectation, not a row replay or physical observation.
+
+<img src="figures/publication/phase2/synthetic_reference_and_residuals.png" alt="Selected synthetic PCC and reference endpoints with residual-norm distribution" width="800">
+
+*Eight large synthetic residual vectors and the distribution across 20,000 generated samples.* [SVG](figures/publication/phase2/synthetic_reference_and_residuals.svg) · [PDF](figures/publication/phase2/synthetic_reference_and_residuals.pdf).
 
 ### 3. Forward residual compensation
 
@@ -27,9 +49,13 @@ The Phase 3 feedforward PyTorch network predicts a **Cartesian residual**, not a
 
 Euclidean test RMSE is **2.227 mm** for PCC, **1.285 mm** for Linear Regression, **0.868 mm** for Polynomial Ridge, **0.955 mm** for KNN, and **0.869 mm** for NN. Ridge is marginally below NN on this particular test; there is no universal NN-win claim. See [full Phase 3 metrics](results/final/phase3_forward_compensation/phase3_metrics.csv), [boundary metrics](results/final/phase3_forward_compensation/phase3_boundary_metrics.csv), [loss curve](results/final/phase3_forward_compensation/loss_curve.png), and [position comparison](results/final/phase3_forward_compensation/reference_pcc_nn_3d.png).
 
-![Synthetic reference, PCC and corrected tips](results/final/phase3_forward_compensation/reference_pcc_nn_3d.png)
+<img src="figures/publication/phase3/forward_model_rmse.png" alt="Held-out synthetic endpoint RMSE by method for full and boundary subsets" width="760">
 
-*Saved synthetic forward-position comparison. The NN's target is the endpoint residual.*
+*Full and boundary-subset Euclidean endpoint RMSE for the five forward methods.* [SVG](figures/publication/phase3/forward_model_rmse.svg) · [PDF](figures/publication/phase3/forward_model_rmse.pdf).
+
+<img src="figures/publication/phase3/forward_axis_error.png" alt="Synthetic forward-model RMSE by Cartesian axis for PCC and neural correction" width="680">
+
+*Per-axis PCC and NN errors on the synthetic test split.* [SVG](figures/publication/phase3/forward_axis_error.svg) · [PDF](figures/publication/phase3/forward_axis_error.pdf).
 
 ### 4. Compensated inverse kinematics
 
@@ -37,7 +63,13 @@ Numerical inverse kinematics (IK) uses either `f_PCC` or `f_PCC + f_NN` as its f
 
 Across **50** deterministic synthetic targets, including **15 boundary / large-bend cases**, PCC IK and PCC+NN IK yield **2.107 mm** and **0.057 mm** Euclidean RMSE. The separate **σ = 0.5 mm** noise test yields **2.297 mm** and **0.962 mm**. These are simulation results, not physical IK validation. See [deterministic metrics](results/final/phase4_ik_validation/phase4_ik_metrics.csv), [noisy metrics](results/final/phase4_ik_validation_noise05/phase4_ik_metrics.csv), and [target-versus-reached errors](results/final/phase4_ik_validation/ik_error_histogram.png). The sample index in saved plots is not a continuous robot trajectory.
 
-![Deterministic synthetic IK endpoint error](results/final/phase4_ik_validation/ik_error_histogram.png)
+<img src="figures/publication/phase4/ik_error_distributions.png" alt="Deterministic and noisy synthetic inverse-kinematics endpoint error distributions" width="760">
+
+*Separate deterministic and noisy synthetic IK error distributions.* [SVG](figures/publication/phase4/ik_error_distributions.svg) · [PDF](figures/publication/phase4/ik_error_distributions.pdf).
+
+<img src="figures/publication/phase4/target_vs_reached_xy.png" alt="Synthetic inverse-kinematics target and reached XY endpoints" width="760">
+
+*Target and reached XY positions in deterministic synthetic IK.* [SVG](figures/publication/phase4/target_vs_reached_xy.svg) · [PDF](figures/publication/phase4/target_vs_reached_xy.pdf). Further [target-level](figures/publication/phase4/ik_error_by_target.png) and [boundary-group](figures/publication/phase4/ik_error_by_target_group.png) figures are available.
 
 ### 5. Synthetic sensitivity studies
 
@@ -51,6 +83,22 @@ Four follow-up experiments test the dependence on training-set size, synthetic o
 | Architecture | `[32,32]`, `[128,64]`, and `[256,128,64]` give **0.871**, **0.869**, and **0.871 mm** RMSE on the common test. | [Metrics](results/final/summer_experiments/architecture_metrics.csv) · [Figure](results/final/summer_experiments/architecture_boxplot.png) |
 
 The noise experiment measures test-time sensitivity, not the advantage of retraining at each noise level. No uncertainty intervals are inferred from these single saved runs.
+
+<img src="figures/publication/phase5/dataset_size.png" alt="Synthetic endpoint RMSE versus training-set size" width="650">
+
+*Dataset size: improvement flattens as the synthetic fitting pool grows.* [SVG](figures/publication/phase5/dataset_size.svg) · [PDF](figures/publication/phase5/dataset_size.pdf).
+
+<img src="figures/publication/phase5/noise.png" alt="Synthetic endpoint RMSE versus Gaussian test noise" width="650">
+
+*Noise sensitivity of the saved model, evaluated without retraining.* [SVG](figures/publication/phase5/noise.svg) · [PDF](figures/publication/phase5/noise.pdf).
+
+<img src="figures/publication/phase5/generalization.png" alt="Synthetic endpoint RMSE inside and outside the trained tendon-shortening range" width="650">
+
+*Actuation-range generalization from 0–8 mm training commands to (8, 10] mm tests.* [SVG](figures/publication/phase5/generalization.svg) · [PDF](figures/publication/phase5/generalization.pdf).
+
+<img src="figures/publication/phase5/architecture.png" alt="Synthetic endpoint RMSE for three neural-network architectures" width="650">
+
+*Network-capacity comparison on a common synthetic test set.* [SVG](figures/publication/phase5/architecture.svg) · [PDF](figures/publication/phase5/architecture.pdf).
 
 ### 6. Physical endpoint validation
 
@@ -70,27 +118,40 @@ Seven protocols separate interpolation from reduced coverage and held-out-region
 
 KNN has the lowest RMSE on random and sparse-grid tests; FFNN leads the three region tests. The [paired v1–v2 comparison](results/final/phase6_review_v2/paired_legacy_comparison.csv) uses common test IDs and does **not** show universal improvement in v2. The [research answers](results/final/phase6_review_v2/research_answers.md) and [random-test error distribution](results/final/phase6_review_v2/random/error_distribution.png) provide context. These data validate static endpoint prediction, not physical IK or measured shape reconstruction.
 
-![Physical model errors under sparse training grids](results/final/phase6_review_v2/sparse_grid_accuracy.png)
+<img src="figures/publication/phase6/measured_workspace_and_random_accuracy.png" alt="Physical measured endpoint workspace and random-test RMSE across six methods" width="760">
 
-*Physical test endpoint RMSE across increasingly sparse actuator training grids. The x-axis is tested grid spacing, not a continuous interpolation claim.*
+*Measured XY endpoints and the six-method random-test RMSE comparison.*
 
-## Explore saved results
+<img src="figures/publication/phase6/random_error_cdf.png" alt="Empirical physical endpoint-error cumulative distributions for PCC, KNN and FFNN" width="680">
+
+*Physical random-test endpoint-error distributions.* [SVG](figures/publication/phase6/random_error_cdf.svg) · [PDF](figures/publication/phase6/random_error_cdf.pdf).
+
+<img src="figures/publication/phase6/sparse_and_region_generalization.png" alt="Physical model RMSE for sparse actuator grids and three excluded regions" width="760">
+
+*Sparse-grid interpolation and held-out-region generalization use different test protocols.* [SVG](figures/publication/phase6/sparse_and_region_generalization.svg) · [PDF](figures/publication/phase6/sparse_and_region_generalization.pdf).
+
+<img src="figures/publication/phase6/plane12_error_map.png" alt="Physical plane-12 endpoint error maps for registered PCC and FFNN on a common colour scale" width="760">
+
+*Plane-12 physical endpoint errors on a common colour scale.* Additional [FFNN training history](figures/publication/phase6/random_ffnn_training_history.png) and [per-axis and paired-version comparison](figures/publication/phase6/axis_and_paired_version_comparison.png) are available.
+
+## Install and launch the application
 
 The **Continuum Lab browser workstation** is a local React/Three.js front end backed by a read-only FastAPI adapter over the repository's validated artifacts. Its four workspaces are Robot, Compensation, Measurements, and Analysis. The physical mode displays a registered analytical backbone, a selectable **saved-test** point cloud, and exact measured test endpoints. A free command between saved test rows has a prediction but **no observed endpoint or error**. Chart export, viewport PNG export, and user-approved application screen capture do not change datasets, weights, or metrics. [Application and capture guide](docs/application.md) explains the controls and evidence boundaries.
 
-From the repository root, install once and start two local terminals:
+From the repository root, create a Python environment, install the saved-artifact API and install the locked frontend dependencies:
 
 ```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m pip install -e . --no-deps
-cd frontend
-npm install
+py -3.11 -m venv .venv-clean
+.\.venv-clean\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv-clean\Scripts\python.exe -m pip install -e . --no-deps
+Push-Location frontend
+npm ci
+Pop-Location
 ```
 
 ```powershell
 # Terminal 1, repository root
-.\.venv\Scripts\python.exe -m uvicorn continuum_robot.api.main:app --host 127.0.0.1 --port 8000
+.\.venv-clean\Scripts\python.exe -m uvicorn continuum_robot.api.main:app --host 127.0.0.1 --port 8000
 ```
 
 ```powershell
@@ -98,23 +159,19 @@ npm install
 npm run dev
 ```
 
-Open `http://127.0.0.1:5173`. The server binds to localhost and the Vite development proxy routes `/api` to port 8000. `npm run typecheck` and `npm run build` are optional manual verification commands. The previous PySide6 / pyqtgraph application remains available with `.\.venv\Scripts\python.exe -m continuum_robot.gui.pcc_gui`; it is a fallback, not the primary interface. No dependency installation, GUI launch, build, or benchmark was performed by this documentation change.
+Open `http://127.0.0.1:5173`. The server binds to localhost and Vite routes `/api` to port 8000. The earlier PySide6 / pyqtgraph interface remains available with `.\.venv-clean\Scripts\python.exe -m continuum_robot.gui.pcc_gui`.
 
-The first `npm install` creates `frontend/package-lock.json`; retain and commit that generated lockfile after verifying the installation for reproducible subsequent `npm ci` runs.
+## Reproducibility
 
-## Publication figures
-
-The figure-only script reads saved CSVs and analytical PCC geometry, writes new PNG/SVG/PDF presentation figures under `figures/publication/phase1/` through `phase6/`, and never retrains models or overwrites saved numerical results. The new outputs are **not included yet**; run this manually after installing Python dependencies:
+The saved figures above come from [publication figure code](scripts/regenerate_publication_figures.py) using existing results and analytical PCC geometry. Rebuild only the methodology diagram after changes to its layout:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/regenerate_publication_figures.py --phase all
-# Or generate one phase, for example:
-.\.venv\Scripts\python.exe scripts/regenerate_publication_figures.py --phase 6
+.\.venv-clean\Scripts\python.exe scripts/regenerate_publication_figures.py --only 2/residual_compensation_pipeline
 ```
 
-The generator reports missing source files rather than inventing sample values. Phase 3 sample-level distributions and numeric training history are not saved in the current artifact set; the original [error histogram](results/final/phase3_forward_compensation/error_hist_pcc_vs_nn.png), [boxplot](results/final/phase3_forward_compensation/model_error_boxplot.png), and [loss curve](results/final/phase3_forward_compensation/loss_curve.png) remain for traceability. The figure script itself is documented in [application and figure workflow](docs/application.md). Screenshots are likewise pending real manual capture; no simulated interface image is presented as an application screenshot. See [`figures/gui/README.md`](figures/gui/README.md).
+The generator writes PNG, SVG and PDF without training or changing numerical metrics. Phase 3 sample-level distributions and numeric training history are not saved in the current artifact set; the original [error histogram](results/final/phase3_forward_compensation/error_hist_pcc_vs_nn.png), [boxplot](results/final/phase3_forward_compensation/model_error_boxplot.png), and [loss curve](results/final/phase3_forward_compensation/loss_curve.png) remain for traceability. See [application and figure workflow](docs/application.md), [physical validation](docs/physical_validation.md), and [full reproduction commands](docs/reproducibility.md). Verify documentation links with `.\.venv-clean\Scripts\python.exe scripts/check_docs_links.py`.
 
-## Repository and verification
+## Repository structure
 
 | Location | Role |
 |---|---|
@@ -124,8 +181,10 @@ The generator reports missing source files rather than inventing sample values. 
 | [`data/real/`](data/real/) | Preserved physical source and preprocessing record. |
 | [`artifacts/`](artifacts/) | Saved NN, scalers, regression models, Phase 6 split artifacts. |
 | [`results/final/`](results/final/) | Numerical results, per-row physical predictions and original figures. |
-| [`figures/`](figures/) | Methodology figure, planned publication exports, real manual screenshots. |
+| [`figures/`](figures/) | Publication figures, historical methodology figure and real application screenshots. |
 
-The local API can be checked with `pytest tests/test_api.py` (manual command; it loads saved models). For documentation links, run `python scripts/check_docs_links.py`. Full reproduction and intentional rerun commands are in [reproducibility](docs/reproducibility.md). [Archived technical notes](docs/legacy_readme.md) and original plots remain for traceability, not as the main final thesis figures.
+The local API can be checked with `.\.venv-clean\Scripts\python.exe -m pytest tests/test_api.py`. [Archived technical notes](docs/legacy_readme.md) and original plots remain for traceability.
 
-**Limits.** The physical file has unique static endpoint observations, not repeated trials or dynamic trajectories. Its XYZ units and frame are provisional; registration can absorb some PCC geometry error. Three-active-tendon commands are outside the studied assumptions. Differences between models on one dataset do not alone establish statistical significance. Synthetic and physical RMSE values refer to different reference sources and must not be treated as one benchmark.
+## Scientific limitations
+
+The physical file has unique static endpoint observations, not repeated trials or dynamic trajectories. Its XYZ units and frame are provisional; registration can absorb some PCC geometry error. Three-active-tendon commands are outside the studied assumptions. Differences between models on one dataset do not alone establish statistical significance. Synthetic and physical RMSE values refer to different reference sources and must not be treated as one benchmark.
