@@ -105,35 +105,98 @@ def phase2() -> None:
                       loc="right", fontsize=7, color=MUTED, pad=9)
     save(fig, 2, "synthetic_reference_and_residuals")
 
-    from matplotlib.patches import FancyArrowPatch, Rectangle
-    fig, ax = plt.subplots(figsize=(8.0, 3.65), layout="constrained")
-    ax.set_xlim(0, 12); ax.set_ylim(0, 5); ax.axis("off")
-    boxes = [
-        (0.25, 3.45, 2.0, .75, "Tendon commands"),
-        (3.1, 3.45, 2.0, .75, "Analytical PCC"),
-        (3.1, 2.25, 2.0, .75, "Synthetic reference"),
-        (6.0, 2.85, 2.0, .75, "Residual: syn − PCC"),
-        (9.0, 2.85, 2.2, .75, "Fit residual model"),
-        (.25, .65, 2.0, .75, "New tendon command"),
-        (3.1, .65, 2.0, .75, "PCC + trained residual"),
-        (6.0, .65, 2.0, .75, "Corrected endpoint"),
-        (9.0, .65, 2.2, .75, "Before / after error"),
-    ]
-    for x, y, w, h, label in boxes:
-        ax.add_patch(Rectangle((x, y), w, h, facecolor="#f4f7f4", edgecolor="#8caaa0", linewidth=.9))
-        ax.text(x + w / 2, y + h / 2, label, ha="center", va="center", fontsize=8)
-    arrows = [((2.25,3.825),(3.1,3.825)),((2.25,3.6),(2.65,3.6),(2.65,2.625),(3.1,2.625)),
-              ((5.1,3.825),(5.55,3.825),(5.55,3.225),(6,3.225)),
-              ((5.1,2.625),(5.55,2.625),(5.55,3.025),(6,3.025)),
-              ((8,3.225),(9,3.225)),((2.25,1.025),(3.1,1.025)),
-              ((5.1,1.025),(6,1.025)),((8,1.025),(9,1.025)),
-              ((10.1,2.85),(10.1,1.9),(4.1,1.9),(4.1,1.4))]
-    for route in arrows:
-        for start, end in zip(route[:-2], route[1:-1]):
-            ax.plot([start[0],end[0]],[start[1],end[1]], color="#6e8d80", linewidth=.9)
-        ax.add_patch(FancyArrowPatch(route[-2], route[-1], arrowstyle="-|>", mutation_scale=10, linewidth=.9, color="#6e8d80"))
-    ax.text(.25, 4.65, "TRAINING", fontsize=8, fontweight="bold", color=MUTED)
-    ax.text(.25, 1.7, "INFERENCE AND EVALUATION", fontsize=8, fontweight="bold", color=MUTED)
+    from matplotlib.patches import Circle, FancyArrowPatch, Rectangle
+
+    # Journal-style, explicitly routed diagram. Coordinates are in a fixed
+    # 120 × 61 design grid; connectors never depend on an automatic layout.
+    fig, ax = plt.subplots(figsize=(11.4, 6.0))
+    fig.subplots_adjust(left=.025, right=.985, bottom=.035, top=.97)
+    ax.set_xlim(0, 120)
+    ax.set_ylim(0, 61)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    ax.plot([2, 118], [31.5, 31.5], color="#d9dfdb", linewidth=.8)
+    ax.text(3, 59, "(a)  Residual model training", color=INK, fontsize=11, weight="semibold", va="center")
+    ax.text(3, 29, "(b)  Inference and held-out evaluation", color=INK, fontsize=11, weight="semibold", va="center")
+
+    neutral = "#8c9992"
+    copper = COLORS["PCC"]
+    green = COLORS["FFNN"]
+
+    def node(x, y, w, h, label, *, border=neutral, fill="white", detail=None, size=9):
+        ax.add_patch(Rectangle((x, y), w, h, linewidth=.9, edgecolor=border, facecolor=fill))
+        if detail is None:
+            ax.text(x + w / 2, y + h / 2, label, ha="center", va="center", fontsize=size, color=INK)
+        else:
+            ax.text(x + w / 2, y + h * .65, label, ha="center", va="center", fontsize=size, color=INK)
+            ax.text(x + w / 2, y + h * .28, detail, ha="center", va="center", fontsize=8, color=MUTED)
+
+    def route(*points, color=neutral, dashed=False):
+        for start, end in zip(points[:-2], points[1:-1]):
+            ax.plot((start[0], end[0]), (start[1], end[1]), color=color,
+                    linewidth=1.0, linestyle="--" if dashed else "-")
+        ax.add_patch(FancyArrowPatch(points[-2], points[-1], arrowstyle="-|>",
+                                     mutation_scale=8, linewidth=1.0, color=color,
+                                     linestyle="--" if dashed else "-"))
+
+    # (a) Two reference branches produce a residual target; the original
+    # tendon command independently enters the training-pair input.
+    node(4, 43, 15, 6, "Tendon shortening", detail=r"$\Delta\ell=[\Delta\ell_1,\Delta\ell_2,\Delta\ell_3]$")
+    node(25, 51, 15, 6, "Analytical PCC", border=copper, fill="#fcf8f5")
+    node(25, 37, 15, 6, "Synthetic reference", border=neutral, fill="#f7f8f7")
+    node(45, 51, 11, 6, r"$\mathbf{p}_{\mathrm{PCC}}$", border=copper, fill="#fcf8f5", size=9)
+    node(45, 37, 11, 6, r"$\mathbf{p}_{\mathrm{syn}}$", border=neutral, fill="#f7f8f7", size=9)
+    node(62, 43, 16, 6, "Residual target",
+         detail=r"$\Delta\mathbf{p}=\mathbf{p}_{\mathrm{syn}}-\mathbf{p}_{\mathrm{PCC}}$", size=8)
+    node(83, 43, 12, 6, "Training pairs", detail=r"$(\Delta\ell,\Delta\mathbf{p})$")
+    node(100, 43, 16, 6, "FFNN fitting", detail="train / validation", border=green, fill="#f5faf7")
+    node(100, 34, 16, 6, "Trained predictor", detail=r"$f_{\mathrm{NN}}(\Delta\ell)$", border=green, fill="#f5faf7")
+
+    route((19, 46), (22, 46), (22, 54), (25, 54))
+    route((22, 46), (22, 40), (25, 40))
+    route((40, 54), (45, 54), color=copper)
+    route((40, 40), (45, 40))
+    route((56, 54), (59, 54), (59, 47.5), (62, 47.5), color=copper)
+    route((56, 40), (60, 40), (60, 44.5), (62, 44.5))
+    route((78, 46), (83, 46))
+    route((11.5, 43), (11.5, 33), (89, 33), (89, 43))
+    ax.text(49, 35, r"training input $\Delta\ell$", fontsize=8, color=MUTED, ha="center")
+    route((95, 46), (100, 46), color=green)
+    route((108, 43), (108, 40), color=green)
+
+    # (b) The trained model and PCC receive the same new command. The held-out
+    # reference follows a separate dashed route into evaluation only.
+    node(4, 13, 15, 6, "New tendon command", detail=r"$\Delta\ell$", size=8)
+    node(26, 20, 15, 6, "Analytical PCC", border=copper, fill="#fcf8f5")
+    node(26, 6, 15, 6, "Trained FFNN", detail=r"$f_{\mathrm{NN}}$ from (a)", border=green, fill="#f5faf7")
+    node(46, 20, 12, 6, "PCC endpoint", detail=r"$\mathbf{p}_{\mathrm{PCC}}$", border=copper, fill="#fcf8f5")
+    node(46, 6, 12, 6, "Predicted residual", detail=r"$f_{\mathrm{NN}}(\Delta\ell)$", border=green, fill="#f5faf7")
+    ax.add_patch(Circle((66, 16), 2.3, edgecolor=INK, facecolor="white", linewidth=1.0))
+    ax.text(66, 16, "+", ha="center", va="center", fontsize=12, color=INK)
+    node(73, 13, 16, 6, "Corrected endpoint",
+         detail=r"$\mathbf{p}_{\mathrm{corr}}=\mathbf{p}_{\mathrm{PCC}}+f_{\mathrm{NN}}(\Delta\ell)$",
+         border=green, fill="#f5faf7", size=8)
+    node(73, 3, 16, 6, "Held-out reference", detail=r"$\mathbf{p}_{\mathrm{syn}}$ · evaluation only",
+         border=neutral, fill="#f7f8f7", size=8)
+    ax.add_patch(Rectangle((98, 10), 19, 12, linewidth=.9,
+                           edgecolor=neutral, facecolor="#f7f8f7"))
+    ax.text(107.5, 20, "Held-out endpoint errors", ha="center", va="center", fontsize=9, color=INK)
+    ax.text(107.5, 16.8, r"$\Vert\mathbf{p}_{\mathrm{syn}}-\mathbf{p}_{\mathrm{PCC}}\Vert_2$",
+            ha="center", va="center", fontsize=8, color=copper)
+    ax.text(107.5, 13.1, r"$\Vert\mathbf{p}_{\mathrm{syn}}-\mathbf{p}_{\mathrm{corr}}\Vert_2$",
+            ha="center", va="center", fontsize=8, color=green)
+
+    route((19, 17), (22, 17), (22, 23), (26, 23))
+    route((22, 17), (22, 9), (26, 9))
+    route((41, 23), (46, 23), color=copper)
+    route((41, 9), (46, 9), color=green)
+    route((58, 23), (66, 23), (66, 18.3), color=copper)
+    route((58, 9), (66, 9), (66, 13.7), color=green)
+    route((66, 23), (66, 27), (94, 27), (94, 19), (98, 19), color=copper)
+    route((68.3, 16), (73, 16), color=green)
+    route((89, 16), (98, 16), color=green)
+    route((19, 14), (20, 14), (20, 4), (70, 4), (70, 6), (73, 6), dashed=True)
+    route((89, 6), (94, 6), (94, 13), (98, 13), dashed=True)
     save(fig, 2, "residual_compensation_pipeline")
 
 
